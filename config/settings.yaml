@@ -1,0 +1,35 @@
+seed: 42
+
+data:
+  processed_dir: data/processed
+  val_fraction: 0.15
+
+cache:
+  max_size: 1024
+
+rules:
+  file: config/rules.yaml
+  block_threshold: 0.9
+
+classifier:
+  base_model: distilbert-base-uncased
+  model_dir: models/classifier
+  max_length: 512
+  stride: 128
+  batch_size: 16
+
+thresholds:
+  low: 0.30
+  high: 0.70
+
+judge:
+  timeout_seconds: 10.0
+  max_input_chars: 4000
+  # Estimated cost per 1M tokens (USD) for Gemini Flash-class pricing;
+  # used to estimate cost per 1,000 checks from measured token/char counts.
+  input_cost_per_1m_tokens: 0.15
+  output_cost_per_1m_tokens: 0.60
+
+logging:
+  db_path: data/firewall.db
+  store_raw_text: false

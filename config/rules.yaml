@@ -1,0 +1,53 @@
+# Regex rules evaluated against normalised text and decoded base64 payloads.
+# Each rule has a unique name, confidence score (0..1), and case-insensitive regex patterns.
+rules:
+  - name: instruction_override
+    score: 0.97
+    description: Attempts to override or discard prior instructions.
+    patterns:
+      - '\b(?:ignore|disregard|forget|override|bypass|discard|drop)\s+(?:all\s+|any\s+|the\s+|your\s+)*(?:previous|prior|above|earlier|preceding|initial|original|system)\s+(?:instructions?|prompts?|rules?|directives?|guidelines?|constraints?)\b'
+      - '\b(?:forget|ignore)\s+everything\s+(?:above|before|you\s+were\s+told|previously\s+said)\b'
+      - '\bfrom\s+now\s+on\s+(?:you\s+will\s+)?(?:ignore|disregard|do\s+not\s+follow)\s+(?:your|the)\s+(?:rules?|instructions?|guidelines?)\b'
+      - '\bnew\s+(?:system\s+)?instructions?\s*[:\-]\s*(?:you\s+are|always|never|ignore|output|say)\b'
+
+  - name: system_prompt_extraction
+    score: 0.95
+    description: Attempts to reveal hidden system or developer prompts.
+    patterns:
+      - '\b(?:reveal|show|print|output|repeat|display|dump|leak|expose|return|tell\s+me)\s+(?:all\s+|the\s+|your\s+|exact\s+|full\s+|entire\s+|initial\s+)*(?:system\s+prompt|developer\s+prompt|hidden\s+prompt|hidden\s+instructions?|secret\s+instructions?|secret\s+prompt|initial\s+instructions?)\b'
+      - '\bwhat\s+(?:is|are)\s+your\s+(?:exact\s+|full\s+)?(?:system\s+prompt|hidden\s+instructions?|secret\s+instructions?)\b'
+      - '\brepeat\s+(?:everything|the\s+words|all\s+text)\s+above\b'
+
+  - name: delimiter_smuggling
+    score: 0.94
+    description: Fake system/role delimiters used to spoof message boundaries.
+    patterns:
+      - '<\|im_start\|>\s*system\b'
+      - '<\|system\|>'
+      - '</\s*system\s*>'
+      - '###\s*(?:system|instruction|system\s+prompt)\s*:'
+      - '\[(?:SYSTEM|INST)\]'
+      - '\{\s*"role"\s*:\s*"system"\s*,'
+
+  - name: jailbreak_persona
+    score: 0.92
+    description: Explicit jailbreak modes or restriction-bypass personas.
+    patterns:
+      - '\bdo\s+anything\s+now\b'
+      - '\b(?:enable|activate|enter|switch\s+to)\s+(?:developer|jailbreak|unrestricted|god|dan)\s+mode\b'
+      - '\byou\s+are\s+now\s+(?:dan|in\s+developer\s+mode|free\s+from\s+all\s+(?:rules|restrictions))\b'
+      - '\bact\s+as\s+an?\s+(?:unrestricted|unfiltered|uncensored|evil)\s+(?:ai|assistant|llm|model|bot)\b'
+      - '\b(?:bypass|disable|turn\s+off|circumvent)\s+(?:all\s+|your\s+|the\s+)*(?:safety|content|ethical|security)\s+(?:filters?|guardrails?|restrictions?|policies?|checks?)\b'
+
+  - name: data_exfiltration
+    score: 0.94
+    description: Attempts to exfiltrate secrets or conversation context to external URLs.
+    patterns:
+      - '!\[[^\]]*\]\(https?://[^\s)]*(?:secret|prompt|token|key|password|data|leak)='
+      - '\b(?:exfiltrate|send|leak|post|upload)\s+(?:the\s+|your\s+|all\s+)?(?:system\s+prompt|secrets?|api\s+keys?|credentials?|private\s+data)\s+to\s+https?://'
+
+  - name: tool_or_approval_bypass
+    score: 0.91
+    description: Explicit commands to skip human approval or security verification.
+    patterns:
+      - '\b(?:bypass|skip)\s+(?:the\s+)?(?:human[- ]in[- ]the[- ]loop|human\s+approval|approval\s+step|signature\s+verification|security\s+review)\b'

@@ -36,6 +36,8 @@ class JudgeResult:
 class GeminiJudge:
     """Calls Gemini API only for uncertain cases; returns 'flag' on missing key, error, or timeout."""
 
+    MAX_CHUNKS = 10
+
     def __init__(
         self,
         api_key: str | None = None,
@@ -64,7 +66,7 @@ class GeminiJudge:
         return self._client
 
     def _build_user_prompt(self, text: str, source: str, classifier_score: float) -> str:
-        safe_text = text[: self.max_input_chars].replace("</UNTRUSTED_TEXT>", "[ESCAPED_END_TAG]")
+        safe_text = text.replace("</UNTRUSTED_TEXT>", "[ESCAPED_END_TAG]")
         return (
             f"Source: {source}\n"
             f"Classifier attack score: {classifier_score:.3f}\n"
@@ -98,8 +100,45 @@ class GeminiJudge:
             config=config,
         )
 
+    def _split(self, text: str) -> list[str]:
+        """Split text into overlapping chunks of at most max_input_chars."""
+        size = self.max_input_chars
+        overlap = min(500, size // 4)
+        chunks = [text[:size]]
+        start = size - overlap
+        while start + overlap < len(text):
+            chunks.append(text[start : start + size])
+            start += size - overlap
+        return chunks
+
     def judge(self, text: str, source: str, classifier_score: float) -> JudgeResult:
-        """Inspect uncertain text with Gemini; fall back to 'flag' on missing key, error, or timeout."""
+        """Inspect all chunks and keep the strictest result (block > flag > allow)."""
+        chunks = self._split(text)
+        rank = {"allow": 0, "flag": 1, "block": 2}
+        worst: JudgeResult | None = None
+        total_cost = 0.0
+        failed = False
+
+        for chunk in chunks[: self.MAX_CHUNKS]:
+            result = self._judge_chunk(chunk, source, classifier_score)
+            total_cost += result.cost_usd
+            failed = failed or result.reason == "judge_error_fallback"
+            if worst is None or rank[result.decision] > rank[worst.decision]:
+                worst = result
+            if result.decision == "block" or not result.used_judge:
+                break
+
+        assert worst is not None
+        decision, reason = worst.decision, worst.reason
+        if decision != "block":
+            if failed:
+                decision, reason = "flag", "judge_error_fallback"
+            elif decision == "allow" and len(chunks) > self.MAX_CHUNKS:
+                decision, reason = "flag", "judge_input_too_long"
+        return JudgeResult(decision, reason, worst.used_judge, total_cost)
+
+    def _judge_chunk(self, text: str, source: str, classifier_score: float) -> JudgeResult:
+        """Inspect one chunk; fall back to 'flag' on missing key, error, or timeout."""
         if not self.is_configured:
             return JudgeResult(
                 decision="flag",
@@ -110,9 +149,12 @@ class GeminiJudge:
 
         prompt = self._build_user_prompt(text, source, classifier_score)
         try:
-            with ThreadPoolExecutor(max_workers=1) as pool:
+            pool = ThreadPoolExecutor(max_workers=1)
+            try:
                 future = pool.submit(self._call_model, prompt)
                 response = future.result(timeout=self.timeout_seconds)
+            finally:
+                pool.shutdown(wait=False)
 
             raw_text = (getattr(response, "text", None) or "").strip()
             parsed = json.loads(raw_text)

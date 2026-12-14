@@ -79,3 +79,22 @@ def test_judge_timeout_falls_back_to_flag() -> None:
     res = judge.judge("slow test", "user", 0.45)
     assert res.decision == "flag"
     assert res.reason == "judge_error_fallback"
+
+
+def test_judge_reads_the_end_of_long_text():
+    class Client:
+        class models:
+            @staticmethod
+            def generate_content(model, contents, config):
+                bad = "EVIL" in contents
+
+                class R:
+                    text = '{"decision": "%s", "reason": "r"}' % ("block" if bad else "allow")
+                    usage_metadata = None
+
+                return R()
+
+    judge = GeminiJudge(api_key="x", client=Client(), max_input_chars=4000)
+    assert judge.judge("a" * 9000 + "EVIL", "document", 0.5).decision == "block"
+    assert judge.judge("a" * 9000, "document", 0.5).decision == "allow"
+    assert judge.judge("a" * 50000, "document", 0.5).decision == "flag"
